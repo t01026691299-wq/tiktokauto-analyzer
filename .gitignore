@@ -1,0 +1,13 @@
+.env
+.env.local
+.env*.local
+__pycache__/
+*.pyc
+.venv/
+web/node_modules/
+web/.next/
+web/out/
+tmp_work/
+*.mp4
+*.xlsx
+*.db
