@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
@@ -254,16 +255,20 @@ def collect_youtube_shorts(
     limit: int,
     max_cost_usd: float,
 ) -> list[dict[str, Any]]:
+    active_queries = [q for q in (queries or ["in dieser stadt roblox animation"]) if q.strip()]
+    # Apify applies maxResultsShorts PER query/channel -> split total limit evenly so 7 queries don't scrape 210 items!
+    source_count = len(channels) if channels else max(len(active_queries), 1)
+    per_source = max(3, math.ceil(limit / source_count))
     run_input: dict[str, Any] = {
         "maxResults": 0,
-        "maxResultsShorts": max(limit, 4),
+        "maxResultsShorts": per_source,
         "maxResultStreams": 0,
     }
     if channels:
         run_input["startUrls"] = [{"url": c} for c in channels]
     else:
-        run_input["searchQueries"] = queries or ["in dieser stadt roblox animation"]
-    raw = _run_apify_actor(YOUTUBE_SCRAPER_ACTOR, run_input, max_cost_usd=max_cost_usd)
+        run_input["searchQueries"] = active_queries
+    raw = _run_apify_actor(YOUTUBE_SCRAPER_ACTOR, run_input, max_cost_usd=max_cost_usd, timeout_sec=180)
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
     for it in raw:

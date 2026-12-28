@@ -140,6 +140,9 @@ def main() -> int:
             else:
                 platforms = str(settings.get("platforms") or "tiktok")
                 collect_limit = int(settings.get("collect_limit") or 30)
+                if override_limit_raw.isdigit():
+                    # Keep manual small test runs super fast
+                    collect_limit = min(collect_limit, max(int(override_limit_raw) * 4, 10))
                 max_cost = float(settings.get("apify_max_cost_usd") or 1.00)
                 niche_filter = bool(settings.get("niche_filter_enabled", True))
                 dl_fallback = bool(settings.get("apify_download_fallback", True))
@@ -155,7 +158,7 @@ def main() -> int:
                             limit=collect_limit,
                             niche_filter=niche_filter,
                             max_cost_usd=max_cost,
-                            download_via_apify=dl_fallback,
+                            download_via_apify=False,
                         )
                         items.extend(tt)
                         logs.append(f"TikTok gesammelt: {len(tt)}")
