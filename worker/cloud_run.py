@@ -148,24 +148,32 @@ def main() -> int:
                     tags = [t.strip() for t in str(settings.get("tiktok_hashtags") or "indieserstadt").split(",") if t.strip()]
                     profs = [p.strip() for p in str(settings.get("tiktok_profiles") or "").split(",") if p.strip()]
                     print(f"Apify TikTok: tags={tags}, profiles={profs}, limit={collect_limit}, dl_fallback={dl_fallback}", flush=True)
-                    tt = collect_tiktok(
-                        hashtags=tags,
-                        profiles=profs,
-                        limit=collect_limit,
-                        niche_filter=niche_filter,
-                        max_cost_usd=max_cost,
-                        download_via_apify=dl_fallback,
-                    )
-                    items.extend(tt)
-                    logs.append(f"TikTok gesammelt: {len(tt)}")
+                    try:
+                        tt = collect_tiktok(
+                            hashtags=tags,
+                            profiles=profs,
+                            limit=collect_limit,
+                            niche_filter=niche_filter,
+                            max_cost_usd=max_cost,
+                            download_via_apify=dl_fallback,
+                        )
+                        items.extend(tt)
+                        logs.append(f"TikTok gesammelt: {len(tt)}")
+                    except Exception as te:
+                        print(f"TikTok Apify Fehler (weiter mit Rest): {te}", flush=True)
+                        logs.append(f"TikTok Apify Fehler: {str(te)[:180]}")
 
                 if platforms in ("youtube", "both"):
                     qs = [q.strip() for q in str(settings.get("youtube_queries") or "").split(",") if q.strip()]
                     chs = [c.strip() for c in str(settings.get("youtube_channels") or "").split(",") if c.strip()]
                     print(f"Apify YouTube Shorts: queries={qs}, limit={collect_limit}", flush=True)
-                    yt = collect_youtube_shorts(queries=qs, channels=chs, limit=collect_limit, max_cost_usd=max_cost)
-                    items.extend(yt)
-                    logs.append(f"YouTube Shorts gesammelt: {len(yt)}")
+                    try:
+                        yt = collect_youtube_shorts(queries=qs, channels=chs, limit=collect_limit, max_cost_usd=max_cost)
+                        items.extend(yt)
+                        logs.append(f"YouTube Shorts gesammelt: {len(yt)}")
+                    except Exception as ye:
+                        print(f"YouTube Apify Fehler (weiter mit Rest): {ye}", flush=True)
+                        logs.append(f"YouTube Apify Fehler: {str(ye)[:180]}")
 
             collected_count = len(items)
             done_keys = set() if single_url else sb.get_analyzed_keys()

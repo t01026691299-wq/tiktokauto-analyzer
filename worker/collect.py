@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from typing import Any
 
 import requests
@@ -36,21 +37,49 @@ def _apify_token() -> str:
     return tok
 
 
-def _run_apify_actor(actor_id: str, run_input: dict[str, Any], *, max_cost_usd: float = 1.00, timeout_sec: int = 240) -> list[dict[str, Any]]:
-    url = f"{APIFY_BASE}/acts/{actor_id}/run-sync-get-dataset-items"
+def _run_apify_actor(
+    actor_id: str, run_input: dict[str, Any], *, max_cost_usd: float = 1.00, timeout_sec: int = 480
+) -> list[dict[str, Any]]:
+    """Start Apify actor asynchronously, poll until finished (no HTTP read timeout!), and read dataset items."""
+    headers = {"Authorization": f"Bearer {_apify_token()}"}
     cap = max(0.50, min(float(max_cost_usd), 5.00))
-    resp = requests.post(
-        url,
-        headers={"Authorization": f"Bearer {_apify_token()}"},
-        params={"maxTotalChargeUsd": f"{cap:.2f}"},
+    start_resp = requests.post(
+        f"{APIFY_BASE}/acts/{actor_id}/runs",
+        headers=headers,
+        params={"maxTotalChargeUsd": f"{cap:.2f}", "timeout": str(min(timeout_sec, 600))},
         json=run_input,
-        timeout=timeout_sec,
+        timeout=30,
     )
-    if resp.status_code == 402:
+    if start_resp.status_code == 402:
         raise RuntimeError("Apify-Guthaben aufgebraucht (HTTP 402).")
-    if not resp.ok:
-        raise RuntimeError(f"Apify {actor_id} Fehler HTTP {resp.status_code}: {resp.text[:300]}")
-    data = resp.json()
+    if not start_resp.ok:
+        raise RuntimeError(f"Apify {actor_id} Start-Fehler HTTP {start_resp.status_code}: {start_resp.text[:300]}")
+
+    run_data = start_resp.json().get("data") or {}
+    run_id = str(run_data.get("id") or "")
+    dataset_id = str(run_data.get("defaultDatasetId") or "")
+    if not run_id or not dataset_id:
+        raise RuntimeError(f"Apify {actor_id} lieferte keine run_id/dataset_id.")
+
+    deadline = time.time() + timeout_sec
+    status = str(run_data.get("status") or "RUNNING")
+    while status in ("READY", "RUNNING") and time.time() < deadline:
+        time.sleep(5.0)
+        pr = requests.get(f"{APIFY_BASE}/actor-runs/{run_id}", headers=headers, timeout=20)
+        if pr.ok:
+            status = str((pr.json().get("data") or {}).get("status") or status)
+    print(f"  Apify {actor_id} status={status} (run={run_id})", flush=True)
+
+    # Fetch whatever items were collected (even on partial/timed-out runs)
+    ir = requests.get(
+        f"{APIFY_BASE}/datasets/{dataset_id}/items",
+        headers=headers,
+        params={"clean": "true", "format": "json"},
+        timeout=60,
+    )
+    if not ir.ok:
+        raise RuntimeError(f"Apify Dataset-Fehler HTTP {ir.status_code}: {ir.text[:300]}")
+    data = ir.json()
     return data if isinstance(data, list) else []
 
 
