@@ -21,6 +21,7 @@ from worker.excel_export import build_excel_workbook
 from worker.gemini_analyze import analyze_video_with_gemini
 from worker.media_extract import download_video, extract_media_metrics
 from worker.onedrive_sync import is_onedrive_configured, upload_file_to_onedrive
+from worker.report_md import write_summary_and_playbook_md, write_video_files
 from worker.supabase_client import SupabaseAdminClient
 
 load_dotenv()
@@ -97,6 +98,7 @@ def _export_and_sync_onedrive(sb: SupabaseAdminClient, work_dir: Path, folder_pa
     xlsx_path = build_excel_workbook(rows, playbook, work_dir / "alle_videos_analyse.xlsx")
     pb_json_path = work_dir / "playbook.json"
     pb_json_path.write_text(json.dumps(playbook, ensure_ascii=False, indent=2), encoding="utf-8")
+    summary_md, playbook_md = write_summary_and_playbook_md(rows, playbook, work_dir)
 
     if not is_onedrive_configured():
         print("OneDrive-Secrets noch nicht konfiguriert — Cloud-Upload übersprungen.", flush=True)
@@ -104,7 +106,9 @@ def _export_and_sync_onedrive(sb: SupabaseAdminClient, work_dir: Path, folder_pa
 
     upload_file_to_onedrive(xlsx_path, remote_folder=folder_path, remote_name="alle_videos_analyse.xlsx")
     upload_file_to_onedrive(pb_json_path, remote_folder=folder_path, remote_name="playbook.json")
-    print(f"OneDrive-Sync OK -> {folder_path}/alle_videos_analyse.xlsx ({len(rows)} Videos)", flush=True)
+    upload_file_to_onedrive(summary_md, remote_folder=folder_path, remote_name="summary.md")
+    upload_file_to_onedrive(playbook_md, remote_folder=folder_path, remote_name="playbook.md")
+    print(f"OneDrive-Sync OK -> {folder_path}/alle_videos_analyse.xlsx + summary.md + playbook.md ({len(rows)} Videos)", flush=True)
     return True
 
 
@@ -226,6 +230,21 @@ def main() -> int:
                         storage_path = sb.upload_contact_sheet(cs_local, f"contact_sheets/{safe}.png")
                     except Exception as se:
                         print(f"  [{idx}] Contact-Sheet Storage Hinweis: {se}", flush=True)
+
+                # Also mirror per-video folder (report.md, analysis.json, contact_sheet.png) straight into OneDrive/videos/<id>/
+                if settings.get("onedrive_upload_enabled", True) and is_onedrive_configured():
+                    try:
+                        md_p, js_p = write_video_files(
+                            out_dir=vdir, meta=item, media=media, analysis=analysis, model_used=model_used
+                        )
+                        od_root = str(settings.get("onedrive_folder_path") or "/Tiktokauto-analyzer").rstrip("/")
+                        od_video_dir = f"{od_root}/videos/{safe}"
+                        upload_file_to_onedrive(md_p, remote_folder=od_video_dir, remote_name="report.md")
+                        upload_file_to_onedrive(js_p, remote_folder=od_video_dir, remote_name="analysis.json")
+                        if cs_local.is_file():
+                            upload_file_to_onedrive(cs_local, remote_folder=od_video_dir, remote_name="contact_sheet.png")
+                    except Exception as ode:
+                        print(f"  [{idx}] OneDrive Video-Ordner Hinweis: {ode}", flush=True)
 
                 with _SYNC_LOCK:
                     sb.upsert_video(
