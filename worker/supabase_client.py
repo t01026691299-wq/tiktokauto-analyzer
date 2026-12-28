@@ -27,10 +27,17 @@ class SupabaseAdminClient:
         self.rest_url = f"{self.url}/rest/v1"
         self.storage_url = f"{self.url}/storage/v1"
 
+    def _auth_headers(self) -> dict[str, str]:
+        # New opaque sb_secret_ keys MUST use apikey header only (passing them as Bearer JWT triggers 401).
+        # Legacy JWT service_role keys (eyJ...) work with both apikey and Authorization: Bearer.
+        h = {"apikey": self.key}
+        if not self.key.startswith("sb_"):
+            h["Authorization"] = f"Bearer {self.key}"
+        return h
+
     def _headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:
         h = {
-            "apikey": self.key,
-            "Authorization": f"Bearer {self.key}",
+            **self._auth_headers(),
             "Content-Type": "application/json",
         }
         if extra:
@@ -112,8 +119,7 @@ class SupabaseAdminClient:
         r = requests.post(
             f"{self.storage_url}/object/analyzer-media/{clean_path}",
             headers={
-                "apikey": self.key,
-                "Authorization": f"Bearer {self.key}",
+                **self._auth_headers(),
                 "Content-Type": "image/png",
                 "x-upsert": "true",
             },
